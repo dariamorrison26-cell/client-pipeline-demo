@@ -12,8 +12,8 @@ A working prototype of an account pipeline, tailored to one (fictional) events a
 |---|---|
 | `index.html` | Page shell |
 | `data.js` | Client details, invented accounts, segments, event packages |
-| `app.js` | Scoring, research jobs, drafts and pages |
-| `style.css` | The dark magenta design |
+| `app.js` | Priority score, digital scorecard, time leak audit, website review, drafts and pages |
+| `style.css` | The design: charcoal with a muted mulberry accent |
 
 To adapt it for another client, start with `data.js`, then the scoring rules at the top of `app.js`.
 

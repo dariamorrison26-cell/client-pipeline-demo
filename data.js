@@ -98,16 +98,50 @@ const OPENING_STAGES = [
   'contacted', 'ready', 'ready', 'new', 'researched',
 ];
 
+/* rate() returns [fit %, evidence, confidence]. High = we saw it, medium = likely from their profile, low = a guess. */
 const PACKAGES = [
-  { name: 'Office opening party', rate: l => l.sigType === 'move' ? [92, 'New space announced'] : [10] },
-  { name: 'Product launch night', rate: l => l.sigType === 'launch' && l.seg !== 'property' ? [90, 'Launch coming up'] : l.seg === 'tech' ? [42, 'Tech companies launch often'] : [12] },
-  { name: 'Sales centre preview', rate: l => l.seg === 'property' ? [l.sigType === 'launch' ? 95 : 60, l.sigType === 'launch' ? 'New project on the market' : 'Sells through in-person previews'] : [0] },
-  { name: 'Fundraising gala', rate: l => l.seg === 'nonprofit' ? [l.sigType === 'campaign' ? 96 : 68, l.sigType === 'campaign' ? 'Active fundraising campaign' : 'Relies on donor events'] : [0] },
-  { name: 'Milestone celebration', rate: l => l.sigType === 'anniv' ? [91, 'Anniversary this year'] : l.sigType === 'award' ? [86, 'Recent award'] : l.sigType === 'fund' ? [84, 'New funding'] : [15] },
-  { name: 'Client appreciation evening', rate: l => l.seg === 'legal' ? [74, 'Relationship-led business'] : [32, 'Useful for keeping key clients'] },
-  { name: 'Staff holiday party', rate: l => l.emp >= 50 ? [Math.min(82, 48 + Math.round(l.emp / 8)), l.emp + ' staff'] : [28, 'Small team of ' + l.emp] },
-  { name: 'Welcome social for new hires', rate: l => l.sigType === 'hire' ? [83, 'Hiring now'] : [18] },
-  { name: 'Catered all-hands series', rate: l => l.events >= 5 ? [70, 'About ' + l.events + ' events a year'] : [22] },
+  { name: 'Office opening party', pitch: 'A tour, a toast and food for staff and clients in the new space.', rate: l => l.sigType === 'move' ? [92, ['New space announced'], 'high'] : [10, []] },
+  { name: 'Product launch night', pitch: 'Venue, food and staging for a launch, run to a set schedule.', rate: l => l.sigType === 'launch' && l.seg !== 'property' ? [90, ['Launch coming up'], 'high'] : l.seg === 'tech' ? [42, ['Tech companies launch often'], 'low'] : [12, []] },
+  { name: 'Sales centre preview', pitch: 'Hosted previews that keep buyers in the room longer.', rate: l => l.seg !== 'property' ? [0, []] : l.sigType === 'launch' ? [95, ['New project on the market', 'Sells through in-person previews'], 'high'] : [60, ['Sells through in-person previews'], 'medium'] },
+  { name: 'Fundraising gala', pitch: 'A full donor evening, from the menu to the pledge moment.', rate: l => l.seg !== 'nonprofit' ? [0, []] : l.sigType === 'campaign' ? [96, ['Active fundraising campaign', 'Relies on donor events'], 'high'] : [68, ['Relies on donor events'], 'medium'] },
+  { name: 'Milestone celebration', pitch: 'A celebration built around the anniversary, award or funding news.', rate: l => ({ anniv: [91, ['Anniversary this year'], 'high'], award: [86, ['Recent award'], 'high'], fund: [84, ['New funding'], 'high'] }[l.sigType] || [15, []]) },
+  { name: 'Client appreciation evening', pitch: 'A small, well-run evening for the clients who matter most.', rate: l => l.seg === 'legal' ? [74, ['Relationship-led business'], 'medium'] : [32, ['Useful for keeping key clients'], 'low'] },
+  { name: 'Staff holiday party', pitch: 'One price per person, with venue, food and bar included.', rate: l => l.emp >= 50 ? [Math.min(82, 48 + Math.round(l.emp / 8)), [l.emp + ' staff'], 'medium'] : [28, ['Small team of ' + l.emp], 'low'] },
+  { name: 'Welcome social for new hires', pitch: 'A relaxed first gathering for a growing team.', rate: l => l.sigType === 'hire' ? [83, ['Hiring now'], 'high'] : [18, []] },
+  { name: 'Catered all-hands series', pitch: 'Regular team lunches on one simple monthly plan.', rate: l => l.events >= 5 ? [70, ['About ' + l.events + ' events a year'], 'medium'] : [22, []] },
+  { name: 'Event page with online RSVP', pitch: 'A page for each event that collects RSVPs and dietary needs.', rate: l => { const e = []; if (l.audited && l.siteStatus !== 'live' && l.siteStatus !== 'unknown') e.push('No working website'); if (l.leak?.scanned && !l.signals.booking) e.push('No online booking found'); if (l.leak?.scanned && !l.signals.form) e.push('No contact form found'); return e.length ? [Math.min(78, 30 + e.length * 20), e, 'medium'] : [14, []]; } },
+  { name: 'Guest reply desk', pitch: 'We answer guest questions before and after hours, so your team does not have to.', rate: l => { const e = []; if (l.leak?.scanned && !l.signals.chat) e.push('No live chat found'); if (l.leak?.scanned && !l.signals.after) e.push('No after-hours cover'); if (l.leak && Object.values(l.leak.channels).some(c => c >= 70)) e.push('Slow or no reply when tested'); return e.length ? [20 + e.length * 18, e, 'medium'] : [12, []]; } },
+  { name: 'Photo and video coverage', callOnly: true, pitch: 'Event photos and a short film, ready to post the next day.', rate: l => { const e = []; if (l.audited && l.siteStatus === 'live' && !l.siteChecks.photos) e.push('No event photos on their site'); if (l.enriched && !Object.values(l.socials).some(Boolean)) e.push('No social profiles found'); return e.length ? [36 + e.length * 12, e, 'medium'] : [16, []]; } },
 ];
 
-const SITE_CHECKS = { events: 'Events or news page', careers: 'Careers page', team: 'Team page with names', photos: 'Photos from past events', form: 'Contact form', social: 'Active social links', mobile: 'Works on phones', email: 'Published email' };
+/* Digital scorecard: what the account already has. Every missing point is an add-on the client can offer. */
+const READINESS = {
+  site: [20, 'Website quality', 'Weak or missing site. Offer an event page.'],
+  booking: [15, 'Online booking', 'No online booking. Offer RSVP and ticketing.'],
+  chat: [15, 'Instant replies', 'No live chat. Offer a guest reply desk.'],
+  speed: [15, 'Reply speed', 'Slow or no reply. Offer to manage guest questions.'],
+  reputation: [10, 'Reputation', 'Few or weak reviews. Offer guest feedback after events.'],
+  form: [10, 'Contact form', 'No form. Offer an event enquiry form.'],
+  after: [5, 'After-hours cover', 'Nobody answers after closing. Offer evening guest support.'],
+  social: [5, 'Social presence', 'Little or no social activity. Offer event photos.'],
+  email: [5, 'Published email', 'No email published. Offer a shared event inbox.'],
+};
+const GAPS = {
+  severe: { label: 'Severe gap', min: 0, max: 39, hint: 'Many add-ons to offer' },
+  moderate: { label: 'Moderate gap', min: 40, max: 59, hint: 'A few clear add-ons' },
+  minor: { label: 'Minor gap', min: 60, max: 79, hint: 'Mostly covered' },
+  sorted: { label: 'Sorted', min: 80, max: 100, hint: 'Little to add' },
+};
+const LEAKS = { form: [15, 'Contact form'], chat: [35, 'Live chat'], booking: [30, 'Online booking'], after: [20, 'After-hours cover'] };
+const CHANNELS = { form: 'Web form', phone: 'Phone call', social: 'Social message' };
+const SOCIALS = { linkedin: 'LinkedIn', instagram: 'Instagram', facebook: 'Facebook' };
+const SITE_STATUS = { live: 'Active', none: 'No website', platform: 'Booking page only', dead: 'Dead link', parked: 'Parked domain', blank: 'Empty page', unknown: 'Could not be read' };
+
+const SITE_GROUPS = { seo: 'Search', design: 'Design and mobile', conversion: 'Booking and enquiries', local: 'Local presence', events: 'Event signs' };
+const SITE_CHECKS = {
+  title: ['Page title', 'seo'], meta: ['Search description', 'seo'], h1: ['Main heading', 'seo'], og: ['Social preview', 'seo'], schema: ['Structured data', 'seo'],
+  https: ['Secure connection', 'design'], mobile: ['Works on phones', 'design'], favicon: ['Browser icon', 'design'], modern: ['Modern platform', 'design'],
+  booking: ['Online booking', 'conversion'], form: ['Contact form', 'conversion'],
+  phone: ['Phone number shown', 'local'], social: ['Social links', 'local'],
+  events: ['Events or news page', 'events'], team: ['Team page with names', 'events'], photos: ['Photos from past events', 'events'],
+};
